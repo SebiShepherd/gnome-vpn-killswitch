@@ -86,8 +86,27 @@ interface and fwmark written by `install.sh`, optional settings:
 
 Changes take effect on the next `toggle on`.
 
-The rules live in the kernel only: after a reboot the kill switch is off,
-whatever the toggle showed before.
+## Boot behavior
+
+The last on/off state is stored in `/var/lib/gnome-vpn-killswitch/state`. A
+systemd unit (`gnome-vpn-killswitch-restore.service`, enabled by `install.sh`)
+re-loads the rules before the network comes up, so a kill switch that was on
+stays on across reboots — there is no window at boot where traffic leaves
+outside the tunnel. `EXTRA_ENDPOINTS` can't be resolved that early and are only
+added on the next manual `toggle on`; `EXTRA_IFACES` work from the start.
+
+With the kill switch on at boot you have no internet until the VPN connects, so
+let the VPN profile connect automatically:
+
+```bash
+nmcli connection modify "<vpn profile>" connection.autoconnect yes
+```
+
+Emergency off, e.g. if the VPN can't connect:
+
+```bash
+pkexec /usr/local/libexec/gnome-vpn-killswitch/toggle off
+```
 
 ## Status
 

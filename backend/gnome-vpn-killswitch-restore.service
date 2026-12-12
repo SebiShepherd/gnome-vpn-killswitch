@@ -1,0 +1,14 @@
+[Unit]
+Description=Restore the VPN kill switch state before the network comes up
+DefaultDependencies=no
+After=local-fs.target firewalld.service
+Before=network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/gnome-vpn-killswitch/toggle restore
+
+[Install]
+WantedBy=multi-user.target

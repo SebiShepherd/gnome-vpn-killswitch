@@ -12,6 +12,13 @@ CONFIG=/etc/gnome-vpn-killswitch/config
 exec 9>/run/gnome-vpn-killswitch.lock
 flock 9
 
+# Remembers the last on/off across reboots; the boot unit runs "restore".
+STATE=/var/lib/gnome-vpn-killswitch/state
+save_state() {
+    mkdir -p "${STATE%/*}"
+    echo "$1" > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"
+}
+
 # Resolves "host:port ..." to nft rule lines allowing UDP to each host's IPv4s.
 extra_endpoint_rules() {
     local ep host port ips
@@ -66,15 +73,24 @@ EOF
 case "${1:-}" in
   on)
     load_rules
+    save_state on
     ;;
   off)
     nft delete table inet killswitch 2>/dev/null || true
+    save_state off
+    ;;
+  restore)
+    # Runs at boot before the network comes up: no DNS yet, so EXTRA_ENDPOINTS
+    # can't be resolved; they are picked up on the next manual "on".
+    if [ "$(cat "$STATE" 2>/dev/null)" = on ]; then
+        EXTRA_ENDPOINTS="" load_rules
+    fi
     ;;
   status)
     nft list table inet killswitch >/dev/null 2>&1 && echo on || echo off
     ;;
   *)
-    echo "usage: $0 {on|off|status}" >&2
+    echo "usage: $0 {on|off|status|restore}" >&2
     exit 1
     ;;
 esac

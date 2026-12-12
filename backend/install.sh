@@ -29,6 +29,11 @@ sed "s/__USER__/$TARGET_USER/" "$DIR/49-gnome-vpn-killswitch.rules.template" \
   > /etc/polkit-1/rules.d/49-gnome-vpn-killswitch.rules
 chmod 644 /etc/polkit-1/rules.d/49-gnome-vpn-killswitch.rules
 
+install -m 644 "$DIR/gnome-vpn-killswitch-restore.service" \
+  /etc/systemd/system/gnome-vpn-killswitch-restore.service
+systemctl daemon-reload
+systemctl enable gnome-vpn-killswitch-restore.service
+
 # Older versions refreshed the rules from a dispatcher hook; no longer needed.
 rm -f /etc/NetworkManager/dispatcher.d/50-gnome-vpn-killswitch
 
