@@ -49,6 +49,16 @@ in the `wg-quick(8)` man page.
    nmcli connection modify "<vpn profile>" wireguard.fwmark 0xcab3
    ```
 
+   If long-lived connections (WebSockets, large downloads) keep dropping while
+   small requests and pings work, lower the tunnel MTU. WireGuard's default of
+   1420 assumes a 1500-byte path, which DSL/PPPoE, mobile networks or paths that
+   drop "packet too big" replies don't provide. 1280 (the IPv6 minimum) is a safe
+   fallback:
+
+   ```bash
+   nmcli connection modify "<vpn profile>" wireguard.mtu 1280
+   ```
+
 2. Install the backend:
 
    ```bash
