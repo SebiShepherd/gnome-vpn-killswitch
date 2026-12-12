@@ -1,3 +1,19 @@
-VPN_IFACE=ch-zur
-VPN_ENDPOINT_HOST=ch-zur.prod.surfshark.com
+# Installed to /etc/gnome-vpn-killswitch/config (install.sh writes the first three).
+VPN_IFACE=wg0
+VPN_ENDPOINT_HOST=vpn.example.com
 VPN_ENDPOINT_PORT=51820
+
+# Optional: further tunnels that may stay up while the kill switch is on,
+# e.g. a WireGuard link to your home network. Space-separated.
+#EXTRA_IFACES="wg1"
+#EXTRA_ENDPOINTS="home.example.org:51820"
+
+# Optional: allow private/link-local destinations (LAN, NAS, printer, Docker
+# bridges, IPv6 neighbor discovery). Also lets the VPN reconnect if your DNS
+# server is on the LAN (router), see issue #2.
+#ALLOW_LAN=yes
+
+# Optional: allow DNS (port 53) to any server while the tunnel is down, so the
+# endpoint hostname can be re-resolved. Leaks DNS queries (not traffic) during
+# the outage. Only needed if your DNS server is not on the LAN.
+#ALLOW_DNS=yes

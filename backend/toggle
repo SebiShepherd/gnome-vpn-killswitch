@@ -8,7 +8,7 @@ CONFIG=/etc/gnome-vpn-killswitch/config
 : "${VPN_ENDPOINT_HOST:?VPN_ENDPOINT_HOST not set in $CONFIG}"
 : "${VPN_ENDPOINT_PORT:?VPN_ENDPOINT_PORT not set in $CONFIG}"
 
-# Surfshark's endpoint hostname is anycast/round-robin: a fresh DNS lookup can
+# Commercial VPN endpoint hostnames are often anycast/round-robin: a fresh DNS lookup can
 # return a different IP than the one the tunnel actually connected to, and while
 # the kill switch is on the WireGuard handshake to reconnect can't reach a server
 # that isn't in the allow-list. So we allow the handshake to the whole current
@@ -34,10 +34,37 @@ endpoint_ips() {
     echo "$out"
 }
 
+# Resolves "host:port ..." to nft rule lines allowing UDP to each host's IPv4s.
+extra_endpoint_rules() {
+    local ep host port ips
+    for ep in ${EXTRA_ENDPOINTS:-}; do
+        host="${ep%:*}" port="${ep##*:}"
+        ips="$(getent ahostsv4 "$host" | awk '{print $1}' | sort -u | paste -sd, -)"
+        if [ -n "$ips" ]; then
+            echo "        ip daddr { $ips } udp dport $port accept"
+        else
+            echo "warning: could not resolve extra endpoint $host" >&2
+        fi
+    done
+}
+
 load_rules() {
-    local ips
+    local ips extra="" iface
     ips="$(endpoint_ips)"
     [ -n "$ips" ] || { echo "could not determine any endpoint IP for $VPN_ENDPOINT_HOST" >&2; return 1; }
+
+    for iface in ${EXTRA_IFACES:-}; do
+        extra+="        oifname \"$iface\" accept"$'\n'
+    done
+    extra+="$(extra_endpoint_rules)"$'\n'
+    if [ "${ALLOW_LAN:-}" = yes ]; then
+        extra+="        ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 224.0.0.0/4, 255.255.255.255 } accept"$'\n'
+        extra+="        ip6 daddr { fe80::/10, fc00::/7, ff00::/8 } accept"$'\n'
+    fi
+    if [ "${ALLOW_DNS:-}" = yes ]; then
+        extra+="        meta l4proto { udp, tcp } th dport 53 accept"$'\n'
+    fi
+
     # One atomic nft transaction: the `table` + `delete table` preamble makes the
     # whole thing all-or-nothing. If the new ruleset fails to parse, nft rolls back
     # and the OLD kill-switch table stays in place — never a window with no rules.
@@ -51,7 +78,7 @@ table inet killswitch {
         ct state established,related accept
         oifname "$VPN_IFACE" accept
         ip daddr { $ips } udp dport $VPN_ENDPOINT_PORT accept
-    }
+$extra    }
 }
 EOF
 }

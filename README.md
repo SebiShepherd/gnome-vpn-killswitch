@@ -28,6 +28,20 @@ to get unprotected internet you must turn both off. See project history / issues
 a possible "soft" mode (only block on unintended drops) — not natively detectable
 without the extension itself owning the disconnect action.
 
+## Configuration
+
+`/etc/gnome-vpn-killswitch/config` (see `backend/config.example`). Besides the VPN
+interface and endpoint written by `install.sh`, optional settings:
+
+- `EXTRA_IFACES` / `EXTRA_ENDPOINTS`: further tunnels that stay usable, e.g. a
+  WireGuard link to your home network.
+- `ALLOW_LAN=yes`: private and link-local destinations (LAN, Docker, IPv6 neighbor
+  discovery). Also fixes reconnecting when your DNS server is on the LAN (issue #2).
+- `ALLOW_DNS=yes`: DNS to any server while the tunnel is down. Leaks DNS queries,
+  not traffic, during the outage.
+
+Changes take effect on the next `toggle on` or `toggle refresh`.
+
 ## Status
 
 Early scaffold. Not yet functional end to end.
