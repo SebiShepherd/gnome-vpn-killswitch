@@ -1,7 +1,7 @@
-# Installed to /etc/gnome-vpn-killswitch/config (install.sh writes the first three).
+# Installed to /etc/gnome-vpn-killswitch/config (install.sh writes the first two).
 VPN_IFACE=wg0
-VPN_ENDPOINT_HOST=vpn.example.com
-VPN_ENDPOINT_PORT=51820
+# Must match the WireGuard profile's fixed fwmark, see README "Setup".
+VPN_FWMARK=0xcab3
 
 # Optional: further tunnels that may stay up while the kill switch is on,
 # e.g. a WireGuard link to your home network. Space-separated.
@@ -10,10 +10,11 @@ VPN_ENDPOINT_PORT=51820
 
 # Optional: allow private/link-local destinations (LAN, NAS, printer, Docker
 # bridges, IPv6 neighbor discovery). Also lets the VPN reconnect if your DNS
-# server is on the LAN (router), see issue #2.
+# server is on the LAN (router): NetworkManager has to resolve the endpoint
+# hostname before the tunnel is up, see issue #2.
 #ALLOW_LAN=yes
 
 # Optional: allow DNS (port 53) to any server while the tunnel is down, so the
-# endpoint hostname can be re-resolved. Leaks DNS queries (not traffic) during
+# endpoint hostname can be resolved on (re)connect. Leaks DNS queries (not traffic) during
 # the outage. Only needed if your DNS server is not on the LAN.
 #ALLOW_DNS=yes

@@ -13,11 +13,12 @@ by a static nftables rule set — no polling, no event-race, no vendor lock-in.
 ## Design
 
 - **Backend**: an nftables table that, while loaded, allows traffic only via the
-  VPN interface (+ loopback + established/related). No dispatcher hook, no polling —
+  VPN interface (+ loopback + established/related) and WireGuard's own encrypted
+  packets, recognized by the tunnel's fwmark. No dispatcher hook, no polling —
   the rule is either loaded or not, so if the VPN interface goes down for *any* reason
   while the kill switch is on, traffic is blocked automatically as a side effect of the
   rule itself.
-- **Privilege boundary**: a small root helper script (`backend/killswitch.sh`) loads/
+- **Privilege boundary**: a small root helper script (`backend/toggle`) loads/
   unloads the nftables table. A Polkit policy authorizes the toggle without a password
   prompt on every click.
 - **Frontend**: a GNOME Shell extension adding a "Kill Switch" toggle to the Quick
@@ -28,10 +29,43 @@ to get unprotected internet you must turn both off. See project history / issues
 a possible "soft" mode (only block on unintended drops) — not natively detectable
 without the extension itself owning the disconnect action.
 
+### Why fwmark, not the endpoint IP
+
+VPN endpoint hostnames are often round-robin: every DNS lookup returns different
+server IPs. An allow-list of resolved IPs therefore breaks reconnects whenever
+NetworkManager picks a server the list doesn't contain — the tunnel shows as
+connected but the handshake is dropped. WireGuard instead tags every packet it
+sends itself with the tunnel's fwmark, so the rule `meta mark <fwmark> accept`
+lets the handshake reach whatever server was chosen, while application traffic
+(unmarked) stays blocked. This is the same mechanism as the kill switch example
+in the `wg-quick(8)` man page.
+
+## Setup
+
+1. Give the WireGuard profile a fixed fwmark. NetworkManager otherwise picks one
+   automatically, which may change:
+
+   ```bash
+   nmcli connection modify "<vpn profile>" wireguard.fwmark 0xcab3
+   ```
+
+2. Install the backend:
+
+   ```bash
+   sudo backend/install.sh <wireguard-iface> 0xcab3
+   ```
+
+3. Install the extension, then log out and back in:
+
+   ```bash
+   ln -s "$PWD/extension" ~/.local/share/gnome-shell/extensions/gnome-vpn-killswitch@sebischaefer.github.io
+   gnome-extensions enable gnome-vpn-killswitch@sebischaefer.github.io
+   ```
+
 ## Configuration
 
 `/etc/gnome-vpn-killswitch/config` (see `backend/config.example`). Besides the VPN
-interface and endpoint written by `install.sh`, optional settings:
+interface and fwmark written by `install.sh`, optional settings:
 
 - `EXTRA_IFACES` / `EXTRA_ENDPOINTS`: further tunnels that stay usable, e.g. a
   WireGuard link to your home network.
@@ -40,7 +74,10 @@ interface and endpoint written by `install.sh`, optional settings:
 - `ALLOW_DNS=yes`: DNS to any server while the tunnel is down. Leaks DNS queries,
   not traffic, during the outage.
 
-Changes take effect on the next `toggle on` or `toggle refresh`.
+Changes take effect on the next `toggle on`.
+
+The rules live in the kernel only: after a reboot the kill switch is off,
+whatever the toggle showed before.
 
 ## Status
 
@@ -48,7 +85,11 @@ Early scaffold. Not yet functional end to end.
 
 ## Prior art
 
-[0xtf/VPN-Killswitch](https://github.com/0xtf/VPN-Killswitch) — dispatcher-based,
+- `wg-quick(8)`: fwmark-based kill switch via `PostUp`/`PreDown` iptables rules,
+  only active while the interface exists.
+- Mullvad, Proton VPN: built into their own apps; Mullvad allows the exact relay
+  its daemon picked, Proton routes all traffic into a dummy interface.
+- [0xtf/VPN-Killswitch](https://github.com/0xtf/VPN-Killswitch) — dispatcher-based,
 iptables, CLI-only, tied to a specific VPN profile, no GUI toggle. Different
 mechanism (event-triggered vs. static rule), no code reused.
 

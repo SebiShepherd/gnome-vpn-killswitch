@@ -5,41 +5,19 @@ CONFIG=/etc/gnome-vpn-killswitch/config
 [ -r "$CONFIG" ] || { echo "missing $CONFIG" >&2; exit 1; }
 . "$CONFIG"
 : "${VPN_IFACE:?VPN_IFACE not set in $CONFIG}"
-: "${VPN_ENDPOINT_HOST:?VPN_ENDPOINT_HOST not set in $CONFIG}"
-: "${VPN_ENDPOINT_PORT:?VPN_ENDPOINT_PORT not set in $CONFIG}"
+: "${VPN_FWMARK:?VPN_FWMARK not set in $CONFIG}"
 
-# Commercial VPN endpoint hostnames are often anycast/round-robin: a fresh DNS lookup can
-# return a different IP than the one the tunnel actually connected to, and while
-# the kill switch is on the WireGuard handshake to reconnect can't reach a server
-# that isn't in the allow-list. So we allow the handshake to the whole current
-# set of resolved endpoint IPs, plus the live negotiated one if present — this is
-# what lets a disconnected tunnel reconnect without turning the kill switch off.
-endpoint_ips() {
-    local -A seen=()
-    local live ip
-
-    if ip link show "$VPN_IFACE" &>/dev/null; then
-        # "(none)" appears when the interface is up but the peer endpoint isn't
-        # negotiated yet (e.g. mid-reconnect) — must not be treated as an IP.
-        live="$(wg show "$VPN_IFACE" endpoints 2>/dev/null | awk '{print $2}' | cut -d: -f1)" || true
-        [[ "$live" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] && seen["$live"]=1
-    fi
-
-    while read -r ip; do
-        [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] && seen["$ip"]=1
-    done < <(getent ahostsv4 "$VPN_ENDPOINT_HOST" | awk '{print $1}')
-
-    local out=""
-    for ip in "${!seen[@]}"; do out+="${out:+, }$ip"; done
-    echo "$out"
-}
+# Serialize on/off/status: a slow "on" (resolving EXTRA_ENDPOINTS) must never
+# finish after a later "off" and silently re-load the rules.
+exec 9>/run/gnome-vpn-killswitch.lock
+flock 9
 
 # Resolves "host:port ..." to nft rule lines allowing UDP to each host's IPv4s.
 extra_endpoint_rules() {
     local ep host port ips
     for ep in ${EXTRA_ENDPOINTS:-}; do
         host="${ep%:*}" port="${ep##*:}"
-        ips="$(getent ahostsv4 "$host" | awk '{print $1}' | sort -u | paste -sd, -)"
+        ips="$(timeout 5 getent ahostsv4 "$host" | awk '{print $1}' | sort -u | paste -sd, -)" || true
         if [ -n "$ips" ]; then
             echo "        ip daddr { $ips } udp dport $port accept"
         else
@@ -49,10 +27,7 @@ extra_endpoint_rules() {
 }
 
 load_rules() {
-    local ips extra="" iface
-    ips="$(endpoint_ips)"
-    [ -n "$ips" ] || { echo "could not determine any endpoint IP for $VPN_ENDPOINT_HOST" >&2; return 1; }
-
+    local extra="" iface
     for iface in ${EXTRA_IFACES:-}; do
         extra+="        oifname \"$iface\" accept"$'\n'
     done
@@ -65,6 +40,11 @@ load_rules() {
         extra+="        meta l4proto { udp, tcp } th dport 53 accept"$'\n'
     fi
 
+    # WireGuard tags its own encrypted packets with the tunnel's fwmark (the
+    # same mechanism wg-quick's documented kill switch uses). Matching the mark
+    # instead of the endpoint IP lets the tunnel (re)connect to whatever server
+    # the endpoint hostname resolves to, without DNS or rule refreshes here.
+    #
     # One atomic nft transaction: the `table` + `delete table` preamble makes the
     # whole thing all-or-nothing. If the new ruleset fails to parse, nft rolls back
     # and the OLD kill-switch table stays in place — never a window with no rules.
@@ -77,7 +57,7 @@ table inet killswitch {
         oifname "lo" accept
         ct state established,related accept
         oifname "$VPN_IFACE" accept
-        ip daddr { $ips } udp dport $VPN_ENDPOINT_PORT accept
+        meta mark $VPN_FWMARK accept
 $extra    }
 }
 EOF
@@ -90,15 +70,11 @@ case "${1:-}" in
   off)
     nft delete table inet killswitch 2>/dev/null || true
     ;;
-  refresh)
-    # No-op if the switch is currently off — never turns it on as a side effect.
-    nft list table inet killswitch >/dev/null 2>&1 && load_rules || true
-    ;;
   status)
     nft list table inet killswitch >/dev/null 2>&1 && echo on || echo off
     ;;
   *)
-    echo "usage: $0 {on|off|refresh|status}" >&2
+    echo "usage: $0 {on|off|status}" >&2
     exit 1
     ;;
 esac
