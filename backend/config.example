@@ -3,6 +3,10 @@ VPN_IFACE=wg0
 # Must match the WireGuard profile's fixed fwmark, see README "Setup".
 VPN_FWMARK=0xcab3
 
+# Optional: NetworkManager profile to connect whenever Wi-Fi/Ethernet comes up.
+# Keep the profile's own autoconnect off, see README "Boot behavior".
+#VPN_PROFILE="My VPN"
+
 # Optional: further tunnels that may stay up while the kill switch is on,
 # e.g. a WireGuard link to your home network. Space-separated.
 #EXTRA_IFACES="wg1"

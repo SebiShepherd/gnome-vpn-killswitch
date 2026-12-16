@@ -1,0 +1,16 @@
+#!/bin/bash
+# Installed to /etc/NetworkManager/dispatcher.d/. Connects VPN_PROFILE once a
+# real uplink (Wi-Fi/Ethernet) is up. Use this instead of the profile's own
+# autoconnect: NM may autoconnect a WireGuard profile before the uplink (e.g. on
+# resume), the endpoint hostname can't be resolved, DNS then points into the
+# dead tunnel, and nothing works until the VPN is turned off by hand.
+CONFIG=/etc/gnome-vpn-killswitch/config
+[ -r "$CONFIG" ] && . "$CONFIG"
+[ -n "${VPN_PROFILE:-}" ] || exit 0
+[ "$2" = up ] || exit 0
+case "$(nmcli -g GENERAL.TYPE device show "$1" 2>/dev/null)" in
+  wifi|ethernet) ;;
+  *) exit 0 ;;
+esac
+nmcli -t -f NAME connection show --active | grep -qxF "$VPN_PROFILE" && exit 0
+nmcli connection up "$VPN_PROFILE" >/dev/null 2>&1 &

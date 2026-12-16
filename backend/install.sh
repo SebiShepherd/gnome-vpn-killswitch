@@ -34,6 +34,9 @@ install -m 644 "$DIR/gnome-vpn-killswitch-restore.service" \
 systemctl daemon-reload
 systemctl enable gnome-vpn-killswitch-restore.service
 
+install -m 755 "$DIR/70-gnome-vpn-killswitch-uplink.dispatcher" \
+  /etc/NetworkManager/dispatcher.d/70-gnome-vpn-killswitch-uplink
+
 # Older versions refreshed the rules from a dispatcher hook; no longer needed.
 rm -f /etc/NetworkManager/dispatcher.d/50-gnome-vpn-killswitch
 

@@ -96,10 +96,16 @@ outside the tunnel. `EXTRA_ENDPOINTS` can't be resolved that early and are only
 added on the next manual `toggle on`; `EXTRA_IFACES` work from the start.
 
 With the kill switch on at boot you have no internet until the VPN connects, so
-let the VPN profile connect automatically:
+let it connect automatically — but not via the profile's own autoconnect. NM may
+activate a WireGuard profile before Wi-Fi is up (typically on resume): the
+endpoint hostname can't be resolved, DNS then points into the dead tunnel, and
+nothing works until the VPN is turned off. Instead, set `VPN_PROFILE` in the
+config; a dispatcher hook installed by `install.sh` connects it once Wi-Fi or
+Ethernet is up:
 
 ```bash
-nmcli connection modify "<vpn profile>" connection.autoconnect yes
+nmcli connection modify "<vpn profile>" connection.autoconnect no
+echo 'VPN_PROFILE="<vpn profile>"' | sudo tee -a /etc/gnome-vpn-killswitch/config
 ```
 
 Emergency off, e.g. if the VPN can't connect:
